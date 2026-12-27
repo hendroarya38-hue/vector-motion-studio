@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Vector Motion Code Studio</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      background: #0f172a;
+      color: #f8fafc;
+      min-height: 100vh;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .app {
+      width: 100%;
+      max-width: 680px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    h1 {
+      font-size: 1.05rem;
+      text-align: center;
+      font-weight: 700;
+      color: #e2e8f0;
+    }
+    .stage {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid #334155;
+      background: #000;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    .status {
+      font-size: 0.82rem;
+      color: #cbd5e1;
+      text-align: center;
+      background: #1e293b;
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid #334155;
+    }
+    .status.error { color: #fca5a5; border-color: #991b1b; background: #450a0a; }
+    .panel {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; }
+    button, select {
+      flex: 1;
+      min-width: 110px;
+      padding: 9px 10px;
+      border-radius: 8px;
+      border: none;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    select {
+      background: #0f172a;
+      color: #f8fafc;
+      border: 1px solid #475569;
+    }
+    .btn-blue { background: #2563eb; color: #fff; }
+    .btn-green { background: #16a34a; color: #fff; }
+    .btn-slate { background: #475569; color: #fff; }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    label.hint {
+      font-size: 0.78rem;
+      color: #94a3b8;
+      display: flex;
+      justify-content: space-between;
+    }
+    textarea {
+      width: 100%;
+      height: 220px;
+      background: #0b1120;
+      color: #e2e8f0;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.78rem;
+      line-height: 1.45;
+      resize: vertical;
+      tab-size: 2;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <h1>Vector Motion Code Studio</h1>
+
+    <div class="stage">
+      <canvas id="scene" width="1920" height="1080"></canvas>
+    </div>
+
+    <div class="status" id="statusText">Siap • 1920×1080 • 10 detik seamless loop</div>
+
+    <div class="panel">
+      <div class="row">
+        <select id="presetSelect">
+          <option value="office">Template: Pekerja Kantoran</option>
+          <option value="geo">Template: Geometris Abstrak</option>
+          <option value="blank">Template: Kosong (Baru)</option>
+        </select>
+        <select id="resMode">
+          <option value="1920x1080">1920×1080 (Full HD - Aman HP)</option>
+          <option value="3840x2160">3840×2160 (4K UHD)</option>
+        </select>
+      </div>
+
+      <div class="row">
+        <select id="durMode">
+          <option value="10" selected>Durasi: 10 detik</option>
+          <option value="6">Durasi: 6 detik</option>
+          <option value="15">Durasi: 15 detik</option>
+          <option value="20">Durasi: 20 detik</option>
+        </select>
+        <select id="fpsMode">
+          <option value="30" selected>FPS: 30 (Stabil HP)</option>
+          <option value="60">FPS: 60 (Halus)</option>
+        </select>
+      </div>
+
+      <div class="row">
+        <button type="button" class="btn-blue" id="btnRun">Jalankan Kode</button>
+        <button type="button" class="btn-slate" id="btnToggle">Pause</button>
+        <button type="button" class="btn-green" id="btnRecord">Rekam Video Loop</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <label class="hint">
+        <span>Kode Animasi (pakai: <code>ctx, w, h, t, normT</code>)</span>
+        <span><code>t = 0 .. 2π</code></span>
+      </label>
+      <textarea id="codeEditor" spellcheck="false"></textarea>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('scene');
+    const ctx = canvas.getContext('2d');
+    const statusText = document.getElementById('statusText');
+    const presetSelect = document.getElementById('presetSelect');
+    const resMode = document.getElementById('resMode');
+    const durMode = document.getElementById('durMode');
+    const fpsMode = document.getElementById('fpsMode');
+    const btnRun = document.getElementById('btnRun');
+    const btnToggle = document.getElementById('btnToggle');
+    const btnRecord = document.getElementById('btnRecord');
+    const codeEditor = document.getElementById('codeEditor');
+
+    const PRESETS = {
+      office: `// Desain pada ruang koordinat dasar 1280x720 (otomatis di-scale ke 1080p / 4K)
+ctx.save();
+ctx.scale(w / 1280, h / 720);
+
+// Background putih bersih
+ctx.fillStyle = '#ffffff';
+ctx.fillRect(0, 0, 1280, 720);
+
+const line = '#1e293b';
+const bob = Math.sin(t * 3) * 3;
+const nod = Math.sin(t * 3 - 0.5) * 2.5;
+const blink = Math.sin(t * 3) > 0.96;
+
+function rr(x, y, rw, rh, r, fill, stroke = null, lw = 0) {
+  ctx.beginPath();
+  ctx.roundRect(x, y, rw, rh, r);
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (stroke && lw > 0) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); }
+}
+
+// Lingkaran aksen lembut
+ctx.fillStyle = 'rgba(59,130,246,0.08)';
+ctx.beginPath();
+ctx.arc(640 + Math.sin(t * 2) * 14, 340, 260, 0, Math.PI * 2);
+ctx.fill();
+
+// Lantai
+rr(140, 560, 1000, 12, 6, '#e2e8f0');
+
+// Kartu grafik melayang
+[ {x: 220, y: 150, p: 0.2, c: '#3b82f6'}, {x: 930, y: 165, p: 2.2, c: '#10b981'} ].forEach(k => {
+  ctx.save();
+  ctx.translate(k.x, k.y + Math.sin(t * 2 + k.p) * 10);
+  rr(0, 0, 126, 86, 14, '#ffffff', '#cbd5e1', 2);
+  for (let i = 0; i < 4; i++) {
+    const bh = 18 + Math.abs(Math.sin(t * 3 + k.p + i * 0.8)) * 34;
+    rr(16 + i * 24, 68 - bh, 14, bh, 5, i === 3 ? k.c : '#94a3b8');
+  }
+  ctx.restore();
+});
+
+// Kursi
+rr(540, 310 + bob * 0.3, 180, 200, 28, '#334155', line, 4);
+rr(615, 505, 30, 55, 8, '#475569', line, 3);
+
+// Badan
+ctx.save();
+ctx.translate(0, bob);
+rr(545, 318, 170, 175, 42, '#2563eb', line, 4);
+ctx.beginPath(); ctx.moveTo(600,318); ctx.lineTo(630,368); ctx.lineTo(660,318); ctx.closePath();
+ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = line; ctx.lineWidth = 3; ctx.stroke();
+ctx.beginPath(); ctx.moveTo(630,336); ctx.lineTo(620,398); ctx.lineTo(630,412); ctx.lineTo(640,398); ctx.closePath();
+ctx.fillStyle = '#f59e0b'; ctx.fill(); ctx.stroke();
+rr(610, 282, 40, 44, 12, '#f1c27d', line, 3);
+
+// Kepala
+ctx.save();
+ctx.translate(630, 240 + nod);
+ctx.beginPath(); ctx.arc(-48, 4, 11, 0, Math.PI * 2); ctx.fillStyle = '#f1c27d'; ctx.fill(); ctx.stroke();
+ctx.beginPath(); ctx.arc(48, 4, 11, 0, Math.PI * 2); ctx.fillStyle = '#f1c27d'; ctx.fill(); ctx.stroke();
+rr(-48, -56, 96, 108, 44, '#f1c27d', line, 4);
+ctx.beginPath(); ctx.moveTo(-50,-24); ctx.quadraticCurveTo(-52,-74,0,-72); ctx.quadraticCurveTo(54,-70,50,-24); ctx.quadraticCurveTo(22,-46,-50,-24); ctx.closePath();
+ctx.fillStyle = '#1e293b'; ctx.fill();
+ctx.fillStyle = '#1e293b';
+if (blink) {
+  ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(-26,-4); ctx.lineTo(-10,-4); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(10,-4); ctx.lineTo(26,-4); ctx.stroke();
+} else {
+  ctx.beginPath(); ctx.arc(-18,-4,5,0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(18,-4,5,0,Math.PI*2); ctx.fill();
+}
+ctx.beginPath(); ctx.arc(0,14,14,0.15*Math.PI,0.85*Math.PI); ctx.strokeStyle = line; ctx.lineWidth = 3; ctx.stroke();
+ctx.restore();
+ctx.restore();
+
+// Tangan mengetik
+const typeL = Math.sin(t * 16) * 5;
+const typeR = Math.sin(t * 16 + Math.PI) * 5;
+rr(508, 355, 62, 110, 26, '#1d4ed8', line, 4);
+rr(514, 428 + typeL, 48, 32, 14, '#f1c27d', line, 3);
+rr(690, 355, 62, 110, 26, '#1d4ed8', line, 4);
+rr(698, 428 + typeR, 48, 32, 14, '#f1c27d', line, 3);
+
+// Meja & laptop
+rr(230, 456, 820, 24, 10, '#cbd5e1', line, 4);
+rr(275, 480, 26, 82, 6, '#94a3b8', line, 3);
+rr(979, 480, 26, 82, 6, '#94a3b8', line, 3);
+rr(500, 352, 260, 106, 12, '#334155', line, 4);
+rr(482, 450, 296, 10, 5, '#64748b', line, 3);
+ctx.fillStyle = \`rgba(56,189,248,\${0.55 + Math.sin(t * 5) * 0.35})\`;
+ctx.beginPath(); ctx.arc(630, 404, 14, 0, Math.PI * 2); ctx.fill();
+
+// Monitor grafik
+rr(300, 300, 165, 110, 10, '#0f172a', line, 4);
+rr(370, 410, 25, 46, 4, '#64748b', line, 3);
+rr(342, 448, 82, 8, 4, '#475569', line, 3);
+ctx.beginPath();
+for (let i = 0; i <= 10; i++) {
+  const px = 318 + i * 13;
+  const py = 368 - Math.sin(t * 3 + i * 0.7) * 20 - i * 2.5;
+  i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+}
+ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 4; ctx.lineCap = 'round'; ctx.stroke();
+
+// Tanaman & kopi
+rr(872, 408, 60, 48, 10, '#ea580c', line, 3);
+const sway = Math.sin(t * 2) * 5;
+ctx.fillStyle = '#16a34a';
+ctx.beginPath(); ctx.ellipse(890 + sway, 382, 16, 32, -0.45, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+ctx.beginPath(); ctx.ellipse(914 + sway, 382, 16, 32, 0.45, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+rr(792, 416, 42, 40, 8, '#f8fafc', line, 3);
+ctx.beginPath(); ctx.arc(836, 436, 10, -Math.PI/2, Math.PI/2); ctx.strokeStyle = line; ctx.lineWidth = 3; ctx.stroke();
+for (let s = 0; s < 2; s++) {
+  const sp = (normT * 3 + s * 0.5) % 1;
+  ctx.strokeStyle = \`rgba(148,163,184,\${1 - sp})\`;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(806 + s * 14 + Math.sin(sp * Math.PI * 2) * 4, 408 - sp * 34);
+  ctx.lineTo(806 + s * 14 + Math.sin(sp * Math.PI * 2) * 4, 398 - sp * 34);
+  ctx.stroke();
+}
+
+ctx.restore();`,
+
+      geo: `// Background gelap dengan cincin geometris neon seamless loop
+ctx.fillStyle = '#090d16';
+ctx.fillRect(0, 0, w, h);
+
+ctx.save();
+ctx.translate(w / 2, h / 2);
+const base = Math.min(w, h) * 0.08;
+
+for (let i = 0; i < 8; i++) {
+  const phase = t + i * (Math.PI / 4);
+  const radius = base * (1.2 + i * 0.55) + Math.sin(t * 2 + i) * (base * 0.2);
+  ctx.save();
+  ctx.rotate(phase * (i % 2 === 0 ? 1 : -1));
+  ctx.strokeStyle = i % 2 === 0 ? '#38bdf8' : '#a855f7';
+  ctx.lineWidth = Math.max(2, base * 0.07);
+  ctx.setLineDash([radius * 0.45, radius * 0.25]);
+  ctx.beginPath();
+  ctx.arc(0, 0, radius, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+ctx.restore();`,
+
+      blank: `// Tulis kode animasimu di sini (variabel tersedia: ctx, w, h, t, normT)
+ctx.fillStyle = '#0f172a';
+ctx.fillRect(0, 0, w, h);
+
+const cx = w / 2 + Math.cos(t) * (w * 0.2);
+const cy = h / 2 + Math.sin(t * 2) * (h * 0.15);
+
+ctx.fillStyle = '#38bdf8';
+ctx.beginPath();
+ctx.arc(cx, cy, Math.min(w, h) * 0.1, 0, Math.PI * 2);
+ctx.fill();`
+    };
+
+    let renderFn = () => {};
+    let isPlaying = true;
+    let isRecording = false;
+    let simTime = 0;
+    let lastTs = performance.now();
+
+    function setStatus(msg, isErr = false) {
+      statusText.textContent = msg;
+      statusText.classList.toggle('error', isErr);
+    }
+
+    function compileCode() {
+      try {
+        renderFn = new Function('ctx', 'w', 'h', 't', 'normT', codeEditor.value);
+        setStatus(`Kode aktif • ${canvas.width}×${canvas.height} • ${durMode.value} dtk loop`);
+      } catch (err) {
+        setStatus(`Error kode: ${err.message}`, true);
+      }
+    }
+
+    presetSelect.addEventListener('change', () => {
+      codeEditor.value = PRESETS[presetSelect.value];
+      simTime = 0;
+      compileCode();
+    });
+
+    btnRun.addEventListener('click', () => {
+      simTime = 0;
+      compileCode();
+    });
+
+    resMode.addEventListener('change', () => {
+      if (isRecording) return;
+      const [w, h] = resMode.value.split('x').map(Number);
+      canvas.width = w;
+      canvas.height = h;
+      setStatus(`Resolusi: ${w}×${h} • ${durMode.value} dtk loop`);
+    });
+
+    durMode.addEventListener('change', () => {
+      if (isRecording) return;
+      simTime = 0;
+      setStatus(`Resolusi: ${canvas.width}×${canvas.height} • ${durMode.value} dtk loop`);
+    });
+
+    btnToggle.addEventListener('click', () => {
+      isPlaying = !isPlaying;
+      btnToggle.textContent = isPlaying ? 'Pause' : 'Play';
+      if (isPlaying) lastTs = performance.now();
+    });
+
+    function loop(ts) {
+      const dt = (ts - lastTs) / 1000;
+      lastTs = ts;
+      const dur = Number(durMode.value);
+
+      if (isPlaying) {
+        simTime = (simTime + dt) % dur;
+      }
+
+      const normT = simTime / dur;
+      const t = normT * Math.PI * 2;
+
+      try {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        renderFn(ctx, canvas.width, canvas.height, t, normT);
+      } catch (err) {
+        setStatus(`Error runtime: ${err.message}`, true);
+      }
+
+      requestAnimationFrame(loop);
+    }
+
+    function pickMime() {
+      const list = [
+        'video/mp4;codecs=avc1.42E01E',
+        'video/mp4',
+        'video/webm;codecs=vp8',
+        'video/webm'
+      ];
+      for (const m of list) {
+        if (MediaRecorder.isTypeSupported(m)) return m;
+      }
+      return '';
+    }
+
+    btnRecord.addEventListener('click', () => {
+      if (isRecording) return;
+      if (!canvas.captureStream || typeof MediaRecorder === 'undefined') {
+        setStatus('Browser tidak mendukung rekam canvas. Gunakan Chrome terbaru.', true);
+        return;
+      }
+
+      const dur = Number(durMode.value);
+      const fps = Number(fpsMode.value);
+      const mimeType = pickMime();
+      const ext = mimeType.includes('mp4') ? 'mp4' : 'webm';
+      const bitrate = canvas.width >= 3840 ? 10_000_000 : 6_000_000;
+
+      isRecording = true;
+      isPlaying = true;
+      btnToggle.textContent = 'Pause';
+      btnRecord.disabled = true;
+      simTime = 0;
+      lastTs = performance.now();
+
+      const stream = canvas.captureStream(fps);
+      const opts = mimeType ? { mimeType, videoBitsPerSecond: bitrate } : { videoBitsPerSecond: bitrate };
+      const recorder = new MediaRecorder(stream, opts);
+      const chunks = [];
+
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) chunks.push(e.data);
+      };
+
+      recorder.onstop = () => {
+        const blob = new Blob(chunks, { type: mimeType || 'video/webm' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `vector-motion-${dur}s-${canvas.width}x${canvas.height}.${ext}`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+
+        isRecording = false;
+        btnRecord.disabled = false;
+        const kb = (blob.size / 1024).toFixed(1);
+        setStatus(
+          ext === 'mp4'
+            ? `Selesai! MP4 tersimpan (${kb} KB).`
+            : `Selesai! WEBM tersimpan (${kb} KB). Convert ke MP4 di Termux jika durasi terbaca 00:00.`
+        );
+      };
+
+      recorder.start(250);
+      setStatus(`Merekam ${ext.toUpperCase()} ${canvas.width}×${canvas.height}... 0/${dur} dtk`);
+
+      let elapsed = 0;
+      const timer = setInterval(() => {
+        elapsed += 1;
+        setStatus(`Merekam ${ext.toUpperCase()} ${canvas.width}×${canvas.height}... ${elapsed}/${dur} dtk`);
+        if (elapsed >= dur) {
+          clearInterval(timer);
+          if (recorder.state !== 'inactive') recorder.stop();
+        }
+      }, 1000);
+    });
+
+    // Inisialisasi awal
+    codeEditor.value = PRESETS.office;
+    compileCode();
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
